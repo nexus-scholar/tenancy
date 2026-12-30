@@ -77,10 +77,7 @@ func (p *pool) reserve(ctx context.Context, id string, exclusive bool) (*poolEnt
 			victim = p.idleVictim()
 		}
 		if victim != "" {
-			old := p.entries[victim]
-			delete(p.entries, victim)
-			err := old.h.close()
-			p.signal()
+			err := p.retire(victim, p.entries[victim])
 			if err != nil {
 				return nil, err
 			}
@@ -102,7 +99,26 @@ func (p *pool) acquire(ctx context.Context, id string, open func() (*handles, er
 		return nil, nil, err
 	}
 	if e.h == nil {
-		h, err := open()
+		// An opener can panic (for example, in a driver). Release its
+		// reservation during unwinding so shutdown and other tenants do not
+		// wait forever for an opener that no longer exists.
+		h, err := func() (h *handles, err error) {
+			completed := false
+			defer func() {
+				if !completed {
+					p.mu.Lock()
+					delete(p.entries, id)
+					p.signal()
+					p.mu.Unlock()
+				}
+			}()
+			h, err = open()
+			completed = true
+			return h, err
+		}()
+		if err == nil && h == nil {
+			err = errors.New("tenancy: opener returned nil handles")
+		}
 		p.mu.Lock()
 		if err == nil {
 			err = ctx.Err()
@@ -112,7 +128,8 @@ func (p *pool) acquire(ctx context.Context, id string, open func() (*handles, er
 		}
 		if err != nil {
 			if h != nil {
-				err = errors.Join(err, h.close())
+				e.h = h
+				err = errors.Join(err, p.retire(id, e))
 			}
 			delete(p.entries, id)
 		} else {
@@ -133,7 +150,7 @@ func (p *pool) acquire(ctx context.Context, id string, open func() (*handles, er
 			p.clock++
 			e.used = p.clock
 			if p.closed {
-				p.drop(id, e)
+				p.retire(id, e)
 			}
 			p.signal()
 		}
@@ -153,11 +170,22 @@ func (p *pool) exclusive(ctx context.Context, id string, fn func() error) error 
 	return fn()
 }
 
-func (p *pool) drop(id string, e *poolEntry) {
-	delete(p.entries, id)
-	p.closeErr = errors.Join(p.closeErr, e.h.close())
+// retire keeps the slot reserved during driver shutdown. Call with mu held.
+// A slow SQLite close must not block leases on unrelated tenants.
+func (p *pool) retire(id string, e *poolEntry) (err error) {
+	h := e.h
+	e.h = nil
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		delete(p.entries, id)
+		if p.closed && err != nil {
+			p.closeErr = errors.Join(p.closeErr, err)
+		}
+		p.signal()
+	}()
+	return h.close()
 }
-
 func (p *pool) close(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -165,7 +193,7 @@ func (p *pool) close(ctx context.Context) error {
 	p.signal()
 	for id, e := range p.entries {
 		if e.h != nil && e.leases == 0 {
-			p.drop(id, e)
+			p.retire(id, e)
 		}
 	}
 	for len(p.entries) > 0 {

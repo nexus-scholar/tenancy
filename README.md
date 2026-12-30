@@ -2,6 +2,8 @@
 
 One SQLite database per registered tenant for Laravel Go. Version 0.1.0 targets one application process on a local filesystem. Requires Go 1.27.5 and pins Laravel Go v0.7.0. No C compiler is needed for ordinary builds.
 
+See [PHP compatibility and remaining gaps](PHP_COMPARISON.md) for the reviewed checkout. Changes under Unreleased in the changelog are not in the v0.1.0 archive.
+
 ## Start locally
 
 Run the [workspace example](examples/workspace/main.go) from this checkout.
@@ -17,7 +19,7 @@ Import the package as tenancy. Run go mod tidy after adding the import.
 
 ## Lifecycle
 
-1. Supply Config.Directory and a Registry or RegistryFunc backed by the central application database. Use stable, canonical, case-sensitive IDs. The registry answers whether an ID exists. The application authenticates and authorizes users separately.
+1. Supply Config.Directory and a Registry or RegistryFunc backed by the central application database. Use stable, canonical, case-sensitive IDs. The registry answers whether an ID is eligible for access. Return false for inactive IDs. The application authenticates and authorizes users separately.
 2. Create one Manager with New. Register the ID centrally, call Provision once, then Migrate. Handle errors independently. Provision uses a private staging directory and a no-overwrite hard link. Existing files return an error matching os.ErrExist. Access and migrations never provision missing files.
 3. Use Read, Write or Transaction. Always pass the callback context to Laravel queries and models. Never save it, share it with background tasks, close the underlying pool or switch handles directly. Finish all database work before the callback returns.
 4. Call Close with a shutdown deadline. New leases are rejected once shutdown starts. Outstanding callbacks can finish. Call Close again after a timeout to wait for completion.
@@ -35,13 +37,15 @@ MaxTenants defaults to 16. When all slots are busy callers wait until cancellati
 
 ## HTTP and jobs
 
-Middleware(resolve, onError) returns standard net/http middleware. The resolver must return an authorized ID or an error. A nil error handler sends HTTP 500. Handlers use r.Context() for reads and pass it to Write or Transaction for updates. RunJob(ctx, id, fn) gives an already authorized job a fresh read scope. These are explicit adapters, with no automatic router or queue registration.
+Middleware(resolve, onError) returns standard net/http middleware. The resolver must return an authorized ID or an error. A nil error handler sends HTTP 500. Handlers use r.Context() for reads and pass it to Write or Transaction for updates. RunJob(ctx, id, fn) gives an already authorized job a fresh read scope. Both adapters reject an already scoped context with ErrScope to prevent inheriting write access. Use Read for deliberate same-tenant nesting. These are explicit adapters, with no automatic router or queue registration.
 
 ## Backups and recovery
 
 Snapshot(ctx, id, destination) uses VACUUM INTO, verifies integrity and tenant identity, then publishes a new file without overwriting an existing one. Use an existing private backup directory outside the live root. Snapshot paths and restore inputs must come from trusted application configuration.
 
-Restore(ctx, id, source) requires an existing, idle target and an offline, trusted snapshot for that ID. It rejects SQLite sidecars, verifies a staged copy and keeps the original as .rollback-*.sqlite beside the live file. Record and retain that file until the restored workspace is checked. To revert, call Restore again with that retained copy. Never remove SQLite sidecars manually to force a restore. Recovery is not a power-loss or multi-file atomicity guarantee. The central registry, authorization, migrations from other frameworks and external files are outside the snapshot.
+VerifySnapshot(ctx, id, source) checks integrity and identity on a temporary copy of an offline snapshot. It requires no manager and needs temporary disk space for the copy. Use trusted sources only.
+
+Restore(ctx, id, source) requires an existing, idle target and an offline, trusted snapshot for that ID. It rejects the target itself and hard-link aliases as sources, rejects SQLite sidecars, verifies a staged copy and keeps the original as .rollback-*.sqlite beside the live file. Record and retain that file until the restored workspace is checked. To revert, call Restore again with that retained copy. Never remove SQLite sidecars manually to force a restore. Recovery is not a power-loss or multi-file atomicity guarantee. The central registry, authorization, migrations from other frameworks and external files are outside the snapshot.
 
 ## Operating limits
 

@@ -60,6 +60,9 @@ func (m *Manager) Provision(ctx context.Context, id string) error {
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		if err := rejectRecoverySidecars(path); err != nil {
+			return err
+		}
 		dir, err := os.MkdirTemp(m.cfg.Directory, ".provision-")
 		if err != nil {
 			return err
@@ -78,6 +81,9 @@ func (m *Manager) Provision(ctx context.Context, id string) error {
 			_, err = d.ExecContext(ctx, "INSERT INTO _tenancy_identity VALUES (1, ?)", id)
 		}
 		if err = errors.Join(err, d.Close(), ctx.Err()); err != nil {
+			return err
+		}
+		if err := rejectRecoverySidecars(stage); err != nil {
 			return err
 		}
 		return os.Link(stage, path)
@@ -101,6 +107,8 @@ func (m *Manager) Migrate(ctx context.Context, id string) (count int, err error)
 			return e
 		}
 		migrator := db.Migrator{DB: d, Migrations: m.cfg.Migrations}
+		// A nontransactional migration also owns the exclusive tenant slot.
+		ctx = context.WithValue(ctx, maintenanceKey{}, true)
 		count, e = migrator.Migrate(d.Context(ctx))
 		return e
 	})

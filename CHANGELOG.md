@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add offline VerifySnapshot for standalone Go SQLite snapshots.
+- Refuse self-restore, orphaned provisioning sidecars, nil registry pointers and nil HTTP resolvers. Hold snapshot leases through verification and publication.
+- Reject migration re-entry and scoped HTTP/job dispatch. Pass fresh contexts to these adapters.
+- Release failed opener reservations and close SQLite handles outside the pool mutex.
+
 ## v0.1.0
 
 Initial local release for Laravel Go v0.7.0. Includes registry-backed provisioning and migration, bounded tenant leases, separate SQLite reader and writer handles, managed transactions, HTTP and job adapters, live snapshots, and offline restore with retained rollback files.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -63,7 +64,7 @@ func New(cfg Config) (*Manager, error) {
 	if strings.TrimSpace(cfg.Directory) == "" || cfg.Registry == nil {
 		return nil, errors.New("tenancy: directory and registry are required")
 	}
-	if f, ok := cfg.Registry.(RegistryFunc); ok && f == nil {
+	if v := reflect.ValueOf(cfg.Registry); (v.Kind() == reflect.Pointer || v.Kind() == reflect.Func) && v.IsNil() {
 		return nil, errors.New("tenancy: nil registry")
 	}
 	if cfg.MaxTenants < 0 || cfg.ReadConnections < 0 {
@@ -97,6 +98,8 @@ func New(cfg Config) (*Manager, error) {
 	return &Manager{cfg: cfg, pool: newPool(cfg.MaxTenants)}, nil
 }
 
+type maintenanceKey struct{}
+
 func (m *Manager) path(ctx context.Context, id string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -104,7 +107,7 @@ func (m *Manager) path(ctx context.Context, id string) (string, error) {
 	if strings.TrimSpace(id) == "" {
 		return "", ErrInvalidID
 	}
-	if ctx.Value(scopeKey{}) != nil || db.InTransaction(ctx) {
+	if ctx.Value(maintenanceKey{}) != nil || ctx.Value(scopeKey{}) != nil || db.InTransaction(ctx) {
 		return "", ErrScope
 	}
 	ok, err := m.cfg.Registry.Exists(ctx, id)
@@ -119,7 +122,7 @@ func (m *Manager) path(ctx context.Context, id string) (string, error) {
 
 // Close stops new acquisitions and waits for outstanding callbacks.
 func (m *Manager) Close(ctx context.Context) error {
-	if ctx.Value(scopeKey{}) != nil {
+	if ctx.Value(maintenanceKey{}) != nil || ctx.Value(scopeKey{}) != nil {
 		return ErrScope
 	}
 	return m.pool.close(ctx)
