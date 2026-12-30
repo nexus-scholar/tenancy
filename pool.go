@@ -22,6 +22,24 @@ type pool struct {
 	closed   bool
 	clock    uint64
 	closeErr error
+	waiters  []*poolWaiter
+}
+
+// drain identifies the one resident slot that must stop accepting new
+// leases to make progress. Other tenants can still share their handles.
+type poolWaiter struct{ drain *poolEntry }
+
+func (p *pool) draining(e *poolEntry) bool {
+	head := p.waiters[0]
+	if head.drain == nil || head.drain.h == nil {
+		head.drain = nil
+		for _, candidate := range p.entries {
+			if candidate.h != nil && (head.drain == nil || candidate.used < head.drain.used) {
+				head.drain = candidate
+			}
+		}
+	}
+	return head.drain == e
 }
 
 func newPool(limit int) *pool {
@@ -48,6 +66,26 @@ func (p *pool) idleVictim() string {
 func (p *pool) reserve(ctx context.Context, id string, exclusive bool) (*poolEntry, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	var waiter *poolWaiter
+	dequeue := func() {
+		if waiter != nil {
+			for i, w := range p.waiters {
+				if w == waiter {
+					p.waiters = append(p.waiters[:i], p.waiters[i+1:]...)
+					waiter = nil
+					p.signal()
+					break
+				}
+			}
+		}
+	}
+	defer dequeue()
+	enqueue := func() {
+		if waiter == nil {
+			waiter = &poolWaiter{}
+			p.waiters = append(p.waiters, waiter)
+		}
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -56,32 +94,43 @@ func (p *pool) reserve(ctx context.Context, id string, exclusive bool) (*poolEnt
 			return nil, ErrClosed
 		}
 		e := p.entries[id]
-		if e != nil && e.h != nil {
-			if !exclusive {
-				e.leases++
-				return e, nil
-			}
-			if e.leases > 0 {
-				return nil, ErrBusy
-			}
+		if exclusive && e != nil && e.h != nil && e.leases > 0 {
+			return nil, ErrBusy
 		}
-		victim := ""
-		switch {
-		case e != nil && e.h != nil:
-			victim = id
-		case e == nil && len(p.entries) < p.limit:
-			e = &poolEntry{}
-			p.entries[id] = e
+		// A request waiting for its own database to open or finish maintenance
+		// must not hold up unrelated tenants. Queue only for pool capacity.
+		if e != nil && e.h == nil {
+			dequeue()
+		} else if len(p.waiters) > 0 && p.waiters[0] != waiter && (e == nil || exclusive || p.draining(e)) {
+			enqueue()
+		} else if e != nil && !exclusive {
+			e.leases++
 			return e, nil
-		case e == nil:
-			victim = p.idleVictim()
-		}
-		if victim != "" {
-			err := p.retire(victim, p.entries[victim])
-			if err != nil {
-				return nil, err
+		} else {
+			victim := id
+			if e == nil {
+				if len(p.entries) < p.limit {
+					e = &poolEntry{}
+					p.entries[id] = e
+					return e, nil
+				}
+				victim = p.idleVictim()
 			}
-			continue
+			if victim != "" {
+				// The victim remains reserved while the driver closes. Let
+				// other waiters claim independent slots in the meantime.
+				dequeue()
+				if err := p.retire(victim, p.entries[victim]); err != nil {
+					return nil, err
+				}
+				if !p.closed && ctx.Err() == nil && p.entries[id] == nil {
+					e = &poolEntry{}
+					p.entries[id] = e
+					return e, nil
+				}
+				continue
+			}
+			enqueue()
 		}
 		changed := p.changed
 		p.mu.Unlock()
