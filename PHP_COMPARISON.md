@@ -1,26 +1,28 @@
-# PHP and Go capability review
+# PHP and Go compatibility
 
-Compared the local Go v0.1.0 baseline (2fa3092) and the fixes in this checkout against PHP 49dd4e0. PHP src and config match the v1.1.0 tag. This is a source comparison and Go regression review. No PHP interoperability or runtime certification is implied.
+Go v0.2.0 was checked locally against PHP commit d638127. The PHP package source and configuration at this revision match v1.1.0. The portable artifact boundary is a ZIP containing manifest.json and database.sqlite. The applications never share a live file or a central registry.
 
-| Area | PHP package | Go package after review |
+## Verified transfer
+
+The optional TestPHPWorkspaceRoundTrip invokes the installed PHP TenantArtifacts service. PHP exports an SQLite database containing an Arabic note. Go verifies and imports the ZIP, reads and extends the workspace, and exports it again. PHP stages and verifies the returned ZIP and checks the tenant key and both rows. See [the Go test](import_test.go) and [PHP fixture](testdata/interop.php).
+
+To reproduce with a trusted, installed PHP checkout, set TENANCY_PHP_CHECKOUT to its absolute directory and run:
+
+    go test -count=1 -run '^TestPHPWorkspaceRoundTrip$' -v .
+
+PHP CLI needs PDO SQLite, ZIP and the installed Composer dependencies. This test skips when the variable is unset. Ordinary library use requires no PHP runtime.
+
+The test establishes interchange for this database and manifest fixture. It does not certify application migration compatibility, a full PHP registry restore, PHP raw backups without a manifest, or arbitrary database extensions. Go preserves application data and adds its own identity table when absent. If a PHP application independently changes the key on a Go-origin workspace, its embedded identity must match the manifest for reimport.
+
+## Capability matrix
+
+| Area | PHP v1.1.0 | Go v0.2.0 |
 | --- | --- | --- |
-| Registry | Central tenant_databases records record path, status and lifecycle metadata. Activation checks status and path. | Registry.Exists is application supplied. Return false for any inactive ID. IDs map to hashed filenames and an internal identity row. No shared schema. |
-| Creation and migration | Provisioning, batch commands, fresh and seed options, migration events | Explicit provisioning, pending Laravel Go migrations per tenant. No destructive reset, seeding or batch CLI. |
-| Scopes | Named connection switching and restoration, including nested jobs | Go context leases and a per-tenant writer gate. Nested operations must use the same manager and tenant. HTTP and queued jobs require fresh entry contexts. |
-| Recovery | Raw and ZIP backups, manifest exports, verification, import, recovery of missing or archived workspaces and registry updates | Raw SQLite snapshots, offline VerifySnapshot, existing-target restore and rollback copies. No PHP ZIP/manifest import. A raw PHP database does not carry the Go identity row. |
-| Operations | Inspect, doctor, stats, archive, purge, commands, configurable pragmas and lifecycle events | No equivalent administrative suite. Go has bounded leases, configurable reader capacity and per-process write coordination. |
+| Registry | Application records, path, lifecycle metadata and status | Caller-defined registry or optional SQLite registry, active and suspended records, UTC timestamps and counts |
+| Storage | Named Laravel connection | Hashed filenames, context leases, read-only scopes and one coordinated writer per tenant |
+| Migrations | Batch commands, seed and fresh options | Configured pending migrations per tenant and diagnostics for unknown migration names |
+| Operations | Commands, inspection, doctor, events and stats | Per-tenant inspection, SQLite quick check, pool and registry counts, HTTP and job adapters |
+| Recovery | Raw and compressed backups, portable export, import, restore and reactivation | Raw Go snapshots, existing-target rollback copies, missing-file recovery, portable ZIP import and independent copies |
+| Retention | Archive and purge | Suspension only. No file deletion or archive lifecycle |
 
-## Recommended order
-
-1. Define registry status and recovery policy before adding missing-target restore. Keep ordinary reads and writes existing-only.
-2. Add non-destructive inspection, health reporting and migration status before destructive administration.
-3. Design a versioned transfer format with PHP fixtures, explicit identity mapping, schema checks and rollback. Do not open the same live files from both runtimes.
-4. Add archive and purge only with explicit retention, authorization and confirmation contracts.
-
-## Review evidence
-
-Go source: manager.go, storage.go, scope.go, pool.go, middleware.go, recovery.go. Regression tests: boundary_test.go, lifecycle_regression_test.go and recovery_regression_test.go.
-
-PHP source relative to the sibling checkout: src/Services/TenantManager.php, TenantConnectionManager.php, TenantDatabaseProvisioner.php, TenantDatabaseMigrator.php, TenantArtifacts.php, TenantRecovery.php and src/Console/Commands.
-
-Windows amd64, Go 1.27.5. The 30 top-level tests passed in a three-run shuffled suite and a separate coverage run (84.3% package statements). Two race-instrumented repetitions passed. The local Zig helper supplied Windows synchronization imports and fixed the load address of the temporary race executable only, as for the original release. No system setting changed. Linux CI was not run.
+Cross-process writer arbitration, automatic schema translation and automatic Laravel queue registration remain outside the Go package.

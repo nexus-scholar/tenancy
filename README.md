@@ -1,8 +1,8 @@
 # Laravel Go Tenant SQLite
 
-One SQLite database per registered tenant for Laravel Go. Version 0.1.0 targets one application process on a local filesystem. Requires Go 1.27.5 and pins Laravel Go v0.7.0. No C compiler is needed for ordinary builds.
+One SQLite database per registered tenant for Laravel Go. Version 0.2.0 targets one application process on a local filesystem. Requires Go 1.27.5 and pins Laravel Go v0.7.0. No C compiler is needed for ordinary builds.
 
-See [PHP compatibility and remaining gaps](PHP_COMPARISON.md) for the reviewed checkout. Changes under Unreleased in the changelog are not in the v0.1.0 archive.
+See [PHP compatibility and remaining gaps](PHP_COMPARISON.md) for the reviewed checkout. See [release notes](CHANGELOG.md) for upgrade details.
 
 ## Start locally
 
@@ -10,9 +10,9 @@ Run the [workspace example](examples/workspace/main.go) from this checkout.
 
     go run ./examples/workspace
 
-It creates a temporary registry entry, provisions the database, runs a migration, commits a project, prints [Field notes] and removes the temporary directory. For another module, use this local release via a replace directive pointing at the extracted repository root.
+It registers a workspace in central SQLite, provisions and migrates it, commits a project, exports and inspects the workspace, then imports an independent copy and prints [Field notes]. Temporary files are removed automatically. For another module, use this local release via a replace directive pointing at the extracted repository root.
 
-    go mod edit -require=github.com/nexus-scholar/laravel-go-tenant-sqlite@v0.1.0
+    go mod edit -require=github.com/nexus-scholar/laravel-go-tenant-sqlite@v0.2.0
     go mod edit -replace=github.com/nexus-scholar/laravel-go-tenant-sqlite=../laravel-go-tenant-sqlite
 
 Import the package as tenancy. Run go mod tidy after adding the import.
@@ -49,7 +49,35 @@ Restore(ctx, id, source) requires an existing, idle target and an offline, trust
 
 ## Operating limits
 
-Use one manager and process per private directory on a local filesystem with SQLite locking, WAL and hard-link support. Filenames are SHA-256 digests of IDs. The reserved _tenancy_identity table binds files to IDs. Neither the filename nor this check authenticates untrusted backups. Do not mutate or replace live files externally. A separate process or writable pool bypasses managed admission. SQLite errors propagate without automatic retries. PHP export interchange and distributed coordination are outside this release.
+Use one manager and process per private directory on a local filesystem with SQLite locking, WAL and hard-link support. Filenames are SHA-256 digests of IDs. The reserved _tenancy_identity table binds files to IDs. Neither the filename nor this check authenticates untrusted backups. Do not mutate or replace live files externally. A separate process or writable pool bypasses managed admission. SQLite errors propagate without automatic retries. Portable ZIP transfer is supported within the limits below. Cross-process coordination is outside this release.
+
+## Registry and diagnostics
+
+The existing Registry interface is unchanged. For a persistent SQLite registry, pass an application-owned *sql.DB to NewSQLRegistry(ctx, central). It creates _tenancy_registry if absent. Keep central.sqlite outside the private tenant directory. Close the manager before closing the central pool. If using an in-memory central database, keep one open connection or use a shared-memory DSN.
+
+- Register(ctx, id) inserts an active record and returns ErrDuplicateTenant for a duplicate. Registration and file creation are independent. Retry provisioning after a failure without registering again.
+- Lookup(ctx, id) reports ID, status, creation time and last update in UTC. Suspend and Resume change eligibility for new operations. Existing work and operations that already passed the admission check may finish. Suspension neither deletes files nor interrupts transactions.
+- registry.Stats(ctx) counts active and suspended records. manager.Stats() counts resident, idle and reserved tenant slots and leases. These are different populations.
+- manager.Inspect(ctx, id) checks an idle, registered tenant. It returns size, SQLite quick-check results, application tables, applied, pending and unknown migration names. An active lease returns ErrBusy, and a missing file returns an error matching os.ErrNotExist. Retiring idle handles may checkpoint WAL. Inspection never applies migrations.
+
+## Choosing a recovery operation
+
+| Input and intended result | Operation |
+| --- | --- |
+| Raw Go snapshot, replace an existing idle database and retain its previous contents | Restore(ctx, id, path) |
+| Raw Go snapshot, registered ID with missing file | RecoverMissing(ctx, id, path) |
+| Portable ZIP, registered ID matches the manifest and has no file | Import(ctx, id, path) |
+| Portable ZIP, explicitly authorized independent destination with no file | ImportAs(ctx, expectedSourceID, targetID, path) |
+
+RecoverMissing and imports never replace existing databases. They stage and verify a private copy beside the destination, reject pending SQLite journals and publish with a no-overwrite hard link. If a database goes missing, recover it before attempting to provision an empty replacement. Do not manually delete SQLite journals. A suspended target must be explicitly resumed before recovery.
+
+## Portable workspace exports
+
+Use manager.Export(ctx, id, path) to publish a new tenant-sqlite/v1 ZIP. VerifyExport(ctx, path) returns an ExportManifest after checking the exact archive layout, byte count, SHA-256, SQLite integrity and any embedded Go identity. Checksums detect corruption but cannot establish authorship. Use trusted exports only. Files are unencrypted and include all database rows.
+
+Only manifest.json and database.sqlite are accepted. The manifest is limited to 64 KiB, the database to 1 GiB and the archive to 1 GiB plus 1 MiB. Allow free space for staging in the OS temporary directory and beside the target. ImportAs binds the destination identity but does not rewrite application data, migration history or references to external systems. Authorize both workspaces and review application schema compatibility before running any migrations.
+
+The PHP package may omit the Go identity table. Import creates that table on the staged copy. A conflicting embedded identity is rejected. See [the compatibility matrix](PHP_COMPARISON.md).
 
 ## Validation
 

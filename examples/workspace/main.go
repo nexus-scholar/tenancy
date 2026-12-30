@@ -3,10 +3,12 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 
 	tenancy "github.com/nexus-scholar/laravel-go-tenant-sqlite"
 	"go.laravel.com/db"
@@ -25,11 +27,21 @@ func run(ctx context.Context) (err error) {
 	}
 	defer os.RemoveAll(dir)
 	const id = "team-42"
+	central, err := sql.Open("sqlite", filepath.Join(dir, "central.sqlite"))
+	if err != nil {
+		return err
+	}
+	defer central.Close()
+	registry, err := tenancy.NewSQLRegistry(ctx, central)
+	if err != nil {
+		return err
+	}
+	if err = registry.Register(ctx, id); err != nil {
+		return err
+	}
 	m, err := tenancy.New(tenancy.Config{
-		Directory: dir,
-		Registry: tenancy.RegistryFunc(func(_ context.Context, key string) (bool, error) {
-			return key == id, nil
-		}),
+		Directory: filepath.Join(dir, "tenants"),
+		Registry:  registry,
 		Migrations: []db.Migration{{Name: "001_projects", Run: func(c context.Context) error {
 			_, err := db.Exec(c, "CREATE TABLE projects (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
 			return err
@@ -51,7 +63,20 @@ func run(ctx context.Context) (err error) {
 	}); err != nil {
 		return err
 	}
-	return m.Read(ctx, id, func(c context.Context) error {
+	archive := filepath.Join(dir, "workspace.zip")
+	if err = m.Export(ctx, id, archive); err != nil {
+		return err
+	}
+	if _, err = m.Inspect(ctx, id); err != nil {
+		return err
+	}
+	if err = registry.Register(ctx, "copy"); err != nil {
+		return err
+	}
+	if err = m.ImportAs(ctx, id, "copy", archive); err != nil {
+		return err
+	}
+	return m.Read(ctx, "copy", func(c context.Context) error {
 		titles, err := db.Select[string](c, "SELECT title FROM projects ORDER BY id")
 		if err != nil {
 			return err

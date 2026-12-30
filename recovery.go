@@ -126,6 +126,18 @@ func VerifySnapshot(ctx context.Context, id, source string) error {
 }
 
 func withVerifiedCopy(ctx context.Context, id, source, dir string, fn func(string) error) error {
+	return withStagedCopy(ctx, source, dir, func(stagePath string) error {
+		if err := inspectRecoveryFile(ctx, stagePath, id); err != nil {
+			return fmt.Errorf("snapshot verification: %w", err)
+		}
+		if err := rejectRecoverySidecars(stagePath); err != nil {
+			return err
+		}
+		return fn(stagePath)
+	})
+}
+
+func withStagedCopy(ctx context.Context, source, dir string, fn func(string) error) error {
 	if err := rejectRecoverySidecars(source); err != nil {
 		return err
 	}
@@ -149,13 +161,6 @@ func withVerifiedCopy(ctx context.Context, id, source, dir string, fn func(strin
 	if err := rejectRecoverySidecars(source); err != nil {
 		return err
 	}
-	if err := inspectRecoveryFile(ctx, stagePath, id); err != nil {
-		return fmt.Errorf("snapshot verification: %w", err)
-	}
-	if err := rejectRecoverySidecars(stagePath); err != nil {
-		return err
-	}
-
 	return fn(stagePath)
 }
 

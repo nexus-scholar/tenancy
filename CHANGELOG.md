@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## v0.2.0
+
+- Add optional persistent SQLRegistry registration, suspension, resume, lookup and status counts. Custom registries continue to work.
+- Add Inspect for idle tenant health, table and migration diagnostics, and Stats for manager occupancy.
+- Add RecoverMissing for absent registered databases, with no-overwrite publication.
+- Add Export, VerifyExport, Import and ImportAs for versioned ZIP transfers including PHP tenant-sqlite/v1 workspaces.
+- Upgrading callers must pass fresh contexts to HTTP and job adapters. Use explicit nested Read or Write inside an existing scope.
 
 - Add offline VerifySnapshot for standalone Go SQLite snapshots.
 - Refuse self-restore, orphaned provisioning sidecars, nil registry pointers and nil HTTP resolvers. Hold snapshot leases through verification and publication.

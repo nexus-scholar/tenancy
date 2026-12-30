@@ -2,6 +2,7 @@ package tenancy
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
@@ -35,7 +36,11 @@ func openDB(ctx context.Context, path string, readOnly bool) (*db.DB, error) {
 	return d, nil
 }
 
-func verifyIdentity(ctx context.Context, d *db.DB, id string) error {
+type rowQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func verifyIdentity(ctx context.Context, d rowQuerier, id string) error {
 	var stored string
 	if err := d.QueryRowContext(ctx, "SELECT tenant_id FROM _tenancy_identity WHERE singleton = 1").Scan(&stored); err != nil {
 		return fmt.Errorf("tenancy: read identity: %w", err)
@@ -44,6 +49,14 @@ func verifyIdentity(ctx context.Context, d *db.DB, id string) error {
 		return ErrIdentity
 	}
 	return nil
+}
+
+func initializeIdentity(ctx context.Context, d *db.DB, id string) error {
+	_, err := d.ExecContext(ctx, "CREATE TABLE _tenancy_identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), tenant_id TEXT NOT NULL)")
+	if err == nil {
+		_, err = d.ExecContext(ctx, "INSERT INTO _tenancy_identity VALUES (1, ?)", id)
+	}
+	return err
 }
 
 // Provision initializes a registered tenant without applying migrations.
@@ -76,10 +89,7 @@ func (m *Manager) Provision(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		_, err = d.ExecContext(ctx, "CREATE TABLE _tenancy_identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), tenant_id TEXT NOT NULL)")
-		if err == nil {
-			_, err = d.ExecContext(ctx, "INSERT INTO _tenancy_identity VALUES (1, ?)", id)
-		}
+		err = initializeIdentity(ctx, d, id)
 		if err = errors.Join(err, d.Close(), ctx.Err()); err != nil {
 			return err
 		}

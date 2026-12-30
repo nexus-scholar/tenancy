@@ -1,11 +1,11 @@
-# Laravel Go Tenant SQLite implementation scope
+# Implementation scope
 
-Local v0.1.0 targets for single-process applications on local disk. Use native Laravel Go with one managed writer per tenant and read-only access by default. Independently opened connections remain outside this coordination.
+The v0.2.0 package targets a single application process with trusted, private local directories. Use one manager for a given tenant root. Keep the central registry independent from tenant handles.
 
-1. Build the registry contract, explicit provisioning, existing-only access and tenant migrations.
-2. Implement bounded leases, idle eviction and graceful shutdown. Count reader and writer connections together.
-3. Expose Read, Write and Transaction. Preserve matching nested transactions, reject tenant switches and release resources on failure.
-4. Integrate HTTP and queue scopes. Add verified live snapshots and offline restore.
-5. Port the relevant regression tests from the archived harness, add CI and ship a working example with documentation. Add tests alongside each feature.
+- manager.go and registry.go define admission and optional persistent lifecycle records.
+- pool.go and scope.go own tenant leases, writer admission, read-only access and transaction nesting.
+- storage.go owns explicit creation and pending Laravel migrations. diagnostics.go reports database and pool state.
+- recovery.go handles verified raw snapshots and replacing restore. import.go publishes missing databases without overwrite. export.go handles the versioned archive.
+- middleware.go supplies HTTP and job entry points. The application authorizes users and controls job routing.
 
-Defer multi-process coordination, PHP export interchange and automatic retries. Keep pool sizes configurable.
+See README.md for operational limits and PHP_COMPARISON.md for the exact interchange boundary.
