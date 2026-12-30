@@ -1,16 +1,37 @@
 # tenancy
 
-One SQLite database per registered tenant for Laravel Go. This package targets one application process on a local filesystem. Requires Go 1.27.5 and pins Laravel Go v0.7.0. No C compiler is needed for ordinary builds.
+[![Go tests](https://github.com/nexus-scholar/tenancy/actions/workflows/test.yml/badge.svg)](https://github.com/nexus-scholar/tenancy/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/nexus-scholar/tenancy)](https://github.com/nexus-scholar/tenancy/releases/latest)
 
-See [PHP compatibility and remaining gaps](PHP_COMPARISON.md) for the reviewed checkout. See [release notes](CHANGELOG.md) for upgrade details.
+**One SQLite database per tenant for Laravel Go.** Keep accounts and permissions in your application. Give each workspace its own database, limit how many stay open, and coordinate writes by tenant.
 
-[العربية](README.ar.md) · [Offline guide](site/index.html)
+[Interactive demo](https://tenant.mouadh.info/go.html#demo) · [العربية](README.ar.md) · [CLI](admin/README.md) · [Laravel PHP](https://tenant.mouadh.info/) · [Release notes](CHANGELOG.md)
 
 ## Install
 
-    go get github.com/nexus-scholar/tenancy@v1.0.0
+```sh
+go get github.com/nexus-scholar/tenancy@v1.0.0
+```
 
-Import the package with `import "github.com/nexus-scholar/tenancy"`. To install the optional administration command, run `go install github.com/nexus-scholar/tenancy/cmd/tenantctl@v1.0.0`.
+Requires Go 1.27.5 or later and uses Laravel Go v0.7.0. Ordinary builds need no C compiler. Use one application process per private local data directory.
+
+## Read a workspace
+
+Import `github.com/nexus-scholar/tenancy` and `go.laravel.com/db`. After your application authorizes access, use the callback context for every query.
+
+```go
+func titles(ctx context.Context, manager *tenancy.Manager, id string) ([]string, error) {
+    var rows []string
+    err := manager.Read(ctx, id, func(c context.Context) error {
+        var err error
+        rows, err = db.Select[string](c, "SELECT title FROM projects ORDER BY id")
+        return err
+    })
+    return rows, err
+}
+```
+
+Start with the [complete example](examples/workspace/main.go) for registration and migrations. If your application already manages its own files, see [existing databases](#existing-application-databases). To exchange workspaces with the PHP package, read the [compatibility guide](PHP_COMPARISON.md).
 
 ## Run the example
 
@@ -108,6 +129,8 @@ Use Read, Write or Transaction with the resulting manager. Each external pool ha
 Leave Migrations empty. The application retains responsibility for schema, integrity policy, backup, recovery and lifecycle. Managed maintenance calls return ErrExternalOperation. External mode creates no workspace files or schema. See [the catalog test](external_test.go).
 
 ## Administration
+
+Install the optional CLI with `go install github.com/nexus-scholar/tenancy/cmd/tenantctl@v1.0.0`.
 
 Build with `go build ./cmd/tenantctl`. Stop the application before using a separate CLI process on its directory. Use [admin.Run](admin/README.md) inside a running application with its existing manager and registry. Standalone stats describe the CLI process. Only the embedded dispatcher can apply application migrations.
 

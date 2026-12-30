@@ -1,4 +1,6 @@
-# Laravel Go Tenant SQLite — دليل عربي
+# tenancy — دليل Laravel Go
+
+[جرّب تبديل مساحات العمل](https://tenant.mouadh.info/go.html?lang=ar#demo) · [حزمة Laravel PHP](https://tenant.mouadh.info/?lang=ar) · [الإصدارات](https://github.com/nexus-scholar/tenancy/releases/latest)
 
 تدير هذه الحزمة قاعدة SQLite مستقلة لكل مستأجر مسجّل في تطبيق Laravel Go. يشرح هذا الدليل واجهة الإصدار 1.0.0 وحدود تشغيلها المحلية. لمزيد من التفاصيل والأمثلة راجع [الدليل الإنجليزي](README.md) و[أداة الإدارة](admin/README.md).
 
