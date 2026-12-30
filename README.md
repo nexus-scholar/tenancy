@@ -35,7 +35,7 @@ err := manager.Transaction(ctx, workspaceID, func(tx context.Context) error {
 
 Read starts on a SQLite mode=ro handle. Write admits one managed writer per tenant and does not start a transaction. Transaction holds admission through commit or rollback. Nested same-tenant operations preserve the writable context, including Read inside Write. A nested Read is therefore not a privilege downgrade. An explicit Write can promote an ordinary Read. Changing tenants or managers within a scope returns ErrScope. Current reports the ID during a callback. The registry is checked on outer admission, not continuously during a lease.
 
-MaxTenants defaults to 16. When all slots are busy, callers waiting for capacity queue in arrival order. The manager lets one resident slot drain so a stream of new leases cannot keep every slot busy. Other resident tenants can continue sharing their open handles. This can increase database reopens under a mixed workload. Idle entries are evicted in order of last release. Each resident tenant has ReadConnections read-only slots (default 2) plus two writable slots for a managed writer and an independent snapshot. Temporary verification handles are separate. Keep migrations and restore outside active scopes. They require an idle tenant. Each migration has Laravel's own transaction semantics and earlier successful migrations may remain committed on failure.
+MaxTenants defaults to 16. When all slots are busy, callers waiting for capacity queue in arrival order. The manager lets one resident slot drain so a stream of new leases cannot keep every slot busy. Other resident tenants can continue sharing their open handles. A tenant admitted after waiting can share its slot for up to eight extra leases when selected to drain. This limits bypass without promising a wall-clock deadline. This can increase database reopens under a mixed workload. Idle entries are evicted in order of last release. Each resident tenant has ReadConnections read-only slots (default 2) plus two writable slots for a managed writer and an independent snapshot. Temporary verification handles are separate. Keep migrations and restore outside active scopes. They require an idle tenant. Each migration has Laravel's own transaction semantics and earlier successful migrations may remain committed on failure.
 
 ## HTTP and jobs
 
@@ -80,6 +80,31 @@ Use manager.Export(ctx, id, path) to publish a new tenant-sqlite/v1 ZIP. VerifyE
 Only manifest.json and database.sqlite are accepted. The manifest is limited to 64 KiB, the database to 1 GiB and the archive to 1 GiB plus 1 MiB. Allow free space for staging in the OS temporary directory and beside the target. ImportAs binds the destination identity but does not rewrite application data, migration history or references to external systems. Authorize both workspaces and review application schema compatibility before running any migrations.
 
 The PHP package may omit the Go identity table. Import creates that table on the staged copy. A conflicting embedded identity is rejected. See [the compatibility matrix](PHP_COMPARISON.md).
+
+## Existing application databases
+
+For an application that already owns its files and catalog, set Config.External. Leave this field nil for the standard hashed filenames, package identity table and managed lifecycle.
+
+~~~go
+manager, err := tenancy.New(tenancy.Config{
+    Directory: dataRoot,
+    Registry:  tenancy.RegistryFunc(activeWorkspace),
+    External: &tenancy.ExternalConfig{
+        Resolve: resolveWorkspace,
+        Verify:  verifyWorkspace,
+    },
+})
+~~~
+
+Supply three concurrent-safe functions. The application must authorize the user before requesting a workspace.
+
+- activeWorkspace(ctx, id) returns (bool, error) from the central catalog.
+- resolveWorkspace(ctx, id) returns (string, error) with a verified path relative to the existing root. Reject inactive records. Construct the path from trusted catalog data.
+- verifyWorkspace(ctx, id, target) returns error. Use the supplied read-only *sql.DB to compare the actual workspace identity and ownership receipt with the catalog. Reject a mismatch or failed lookup.
+
+Use Read, Write or Transaction with the resulting manager. Each external pool has one reader connection and one writer connection. They preserve the existing journal mode. The manager checks the binding again before the callback, including after waiting for the writer. Coordinate all writers through one manager. Quiesce and close it before moving or replacing files, then construct a new manager. Keep the root private and stable. A callback already running can finish even if the catalog later changes.
+
+Leave Migrations empty. The application retains responsibility for schema, integrity policy, backup, recovery and lifecycle. Managed maintenance calls return ErrExternalOperation. External mode creates no workspace files or schema. See [the catalog test](external_test.go).
 
 ## Administration
 

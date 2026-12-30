@@ -18,6 +18,9 @@ func (m *Manager) Snapshot(ctx context.Context, id, destination string) error {
 }
 
 func (m *Manager) snapshot(ctx context.Context, id, destination string) error {
+	if m.cfg.External != nil {
+		return ErrExternalOperation
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

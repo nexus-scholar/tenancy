@@ -12,6 +12,7 @@ type poolEntry struct {
 	h      *handles
 	leases int
 	used   uint64
+	batch  int // Remaining shared leases before yielding to a waiting tenant.
 }
 
 type pool struct {
@@ -24,6 +25,10 @@ type pool struct {
 	closeErr error
 	waiters  []*poolWaiter
 }
+
+// admissionCohort limits how many leases can share a newly admitted tenant
+// while an older waiter needs capacity. This bounds waiting and reduces churn.
+const admissionCohort = 8
 
 // drain identifies the one resident slot that must stop accepting new
 // leases to make progress. Other tenants can still share their handles.
@@ -38,6 +43,10 @@ func (p *pool) draining(e *poolEntry) bool {
 				head.drain = candidate
 			}
 		}
+	}
+	if head.drain == e && e.batch > 0 {
+		e.batch--
+		return false
 	}
 	return head.drain == e
 }
@@ -111,6 +120,9 @@ func (p *pool) reserve(ctx context.Context, id string, exclusive bool) (*poolEnt
 			if e == nil {
 				if len(p.entries) < p.limit {
 					e = &poolEntry{}
+					if waiter != nil && !exclusive {
+						e.batch = admissionCohort
+					}
 					p.entries[id] = e
 					return e, nil
 				}
@@ -119,12 +131,16 @@ func (p *pool) reserve(ctx context.Context, id string, exclusive bool) (*poolEnt
 			if victim != "" {
 				// The victim remains reserved while the driver closes. Let
 				// other waiters claim independent slots in the meantime.
+				batch := waiter != nil && !exclusive
 				dequeue()
 				if err := p.retire(victim, p.entries[victim]); err != nil {
 					return nil, err
 				}
 				if !p.closed && ctx.Err() == nil && p.entries[id] == nil {
 					e = &poolEntry{}
+					if batch {
+						e.batch = admissionCohort
+					}
 					p.entries[id] = e
 					return e, nil
 				}

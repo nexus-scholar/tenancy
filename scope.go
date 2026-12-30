@@ -13,13 +13,16 @@ type handles struct {
 	reader, writer *db.DB
 	gate           chan struct{}
 	file           os.FileInfo
+	path           string
 }
 
 func (h *handles) close() error { return errors.Join(h.reader.Close(), h.writer.Close()) }
 
 func (m *Manager) open(ctx context.Context, path, id string) (*handles, error) {
-	if err := checkNotArchived(path); err != nil {
-		return nil, err
+	if m.cfg.External == nil {
+		if err := checkNotArchived(path); err != nil {
+			return nil, err
+		}
 	}
 	file, err := os.Lstat(path)
 	if err != nil {
@@ -28,24 +31,49 @@ func (m *Manager) open(ctx context.Context, path, id string) (*handles, error) {
 	if file.Size() == 0 {
 		return nil, ErrIdentity
 	}
-	w, err := m.openDB(ctx, path, false)
-	if err != nil {
-		return nil, err
-	}
-	if err = verifyIdentity(ctx, w, id); err != nil {
-		return nil, errors.Join(err, w.Close())
+	if m.cfg.External == nil {
+		w, err := m.openDB(ctx, path, false)
+		if err != nil {
+			return nil, err
+		}
+		if err = verifyIdentity(ctx, w, id); err != nil {
+			return nil, errors.Join(err, w.Close())
+		}
+		r, err := m.openDB(ctx, path, true)
+		if err != nil {
+			return nil, errors.Join(err, w.Close())
+		}
+		r.Pool().SetMaxOpenConns(m.cfg.ReadConnections)
+		r.Pool().SetMaxIdleConns(m.cfg.ReadConnections)
+		return &handles{reader: r, writer: w, gate: make(chan struct{}, 1), file: file, path: path}, nil
 	}
 	r, err := m.openDB(ctx, path, true)
 	if err != nil {
-		return nil, errors.Join(err, w.Close())
+		return nil, err
 	}
-	r.Pool().SetMaxOpenConns(m.cfg.ReadConnections)
-	r.Pool().SetMaxIdleConns(m.cfg.ReadConnections)
-	return &handles{reader: r, writer: w, gate: make(chan struct{}, 1), file: file}, nil
+	r.Pool().SetMaxOpenConns(1)
+	r.Pool().SetMaxIdleConns(1)
+	if err = m.cfg.External.Verify(ctx, id, r.Pool()); err != nil {
+		return nil, errors.Join(err, r.Close())
+	}
+	w, err := m.openDB(ctx, path, false)
+	if err != nil {
+		return nil, errors.Join(err, r.Close())
+	}
+	w.Pool().SetMaxOpenConns(1)
+	w.Pool().SetMaxIdleConns(1)
+	info, statErr := os.Lstat(path)
+	if statErr != nil {
+		return nil, errors.Join(statErr, r.Close(), w.Close())
+	}
+	if !os.SameFile(file, info) {
+		return nil, errors.Join(ErrIdentity, r.Close(), w.Close())
+	}
+	return &handles{reader: r, writer: w, gate: make(chan struct{}, 1), file: file, path: path}, nil
 }
 
 func (m *Manager) withHandles(ctx context.Context, id string, fn func(*handles) error) error {
-	path, err := m.path(ctx, id)
+	path, err := m.dataPath(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -54,6 +82,9 @@ func (m *Manager) withHandles(ctx context.Context, id string, fn func(*handles) 
 		return err
 	}
 	defer release()
+	if m.cfg.External != nil {
+		return fn(h)
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -139,6 +170,11 @@ func (m *Manager) invoke(ctx context.Context, id string, h *handles, write bool,
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if m.cfg.External != nil {
+		if err := m.verifyExternal(ctx, id, h); err != nil {
+			return err
+		}
 	}
 	s := &scope{manager: m, id: id, handles: h, writable: write}
 	defer s.ended.Store(true)

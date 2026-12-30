@@ -17,9 +17,16 @@ func openDB(ctx context.Context, path string, readOnly bool) (*db.DB, error) {
 	return openConfigured(ctx, path, readOnly, Pragmas{})
 }
 func (m *Manager) openDB(ctx context.Context, path string, readOnly bool) (*db.DB, error) {
-	return openConfigured(ctx, path, readOnly, m.cfg.Pragmas)
+	driver := sqlite.Driver
+	if m.cfg.External != nil {
+		driver = existingSQLiteDriver{Driver: sqlite.Driver}
+	}
+	return openWithDriver(ctx, path, readOnly, m.cfg.Pragmas, driver)
 }
 func openConfigured(ctx context.Context, path string, readOnly bool, p Pragmas) (*db.DB, error) {
+	return openWithDriver(ctx, path, readOnly, p, sqlite.Driver)
+}
+func openWithDriver(ctx context.Context, path string, readOnly bool, p Pragmas, driver db.Driver) (*db.DB, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -36,7 +43,7 @@ func openConfigured(ctx context.Context, path string, readOnly bool, p Pragmas) 
 	if err := p.apply(&cfg); err != nil {
 		return nil, err
 	}
-	d, err := db.Open(cfg, sqlite.Driver)
+	d, err := db.Open(cfg, driver)
 	if err != nil {
 		return nil, err
 	}

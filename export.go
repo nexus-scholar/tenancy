@@ -36,6 +36,9 @@ func (m *Manager) Export(ctx context.Context, id, destination string) error {
 }
 
 func (m *Manager) export(ctx context.Context, id, destination string) error {
+	if m.cfg.External != nil {
+		return ErrExternalOperation
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

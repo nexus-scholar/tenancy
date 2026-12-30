@@ -281,3 +281,56 @@ func TestCapacityWaitAllowsIndependentResident(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A freshly admitted tenant may share a bounded cohort while another waits.
+func TestAdmissionCohortIsBounded(t *testing.T) {
+	p := newPool(1)
+	active := &poolEntry{h: &handles{}, leases: 1, batch: admissionCohort}
+	p.entries["active"] = active
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cold := make(chan error, 1)
+	go func() { _, err := p.reserve(ctx, "cold", false); cold <- err }()
+	deadline := time.After(3 * time.Second)
+	for {
+		p.mu.Lock()
+		n := len(p.waiters)
+		p.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("cold tenant did not queue")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	for i := 0; i < admissionCohort; i++ {
+		entry, err := p.reserve(ctx, "active", false)
+		if err != nil || entry != active {
+			t.Fatalf("cohort lease %d: %v", i, err)
+		}
+	}
+	ninth := make(chan error, 1)
+	go func() { _, err := p.reserve(ctx, "active", false); ninth <- err }()
+	for {
+		p.mu.Lock()
+		n := len(p.waiters)
+		p.mu.Unlock()
+		if n == 2 {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("unbounded admission bypassed queued tenant")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-cold; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if err := <-ninth; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

@@ -17,12 +17,13 @@ import (
 )
 
 var (
-	ErrInvalidID     = errors.New("tenancy: blank tenant ID")
-	ErrUnknownTenant = errors.New("tenancy: unregistered tenant")
-	ErrIdentity      = errors.New("tenancy: tenant database identity mismatch")
-	ErrBusy          = errors.New("tenancy: tenant is busy")
-	ErrClosed        = errors.New("tenancy: manager is shutting down")
-	ErrScope         = errors.New("tenancy: incompatible or expired tenant scope")
+	ErrInvalidID         = errors.New("tenancy: blank tenant ID")
+	ErrUnknownTenant     = errors.New("tenancy: unregistered tenant")
+	ErrIdentity          = errors.New("tenancy: tenant database identity mismatch")
+	ErrBusy              = errors.New("tenancy: tenant is busy")
+	ErrClosed            = errors.New("tenancy: manager is shutting down")
+	ErrScope             = errors.New("tenancy: incompatible or expired tenant scope")
+	ErrExternalOperation = errors.New("tenancy: operation unavailable for externally managed workspaces")
 )
 
 // Registry checks the application's central registry. It must be safe for
@@ -51,6 +52,8 @@ type Config struct {
 	// ReadConnections limits reader connections per tenant. Zero selects 2.
 	ReadConnections int
 	Pragmas         Pragmas
+	// External enables access to existing application-managed databases.
+	External *ExternalConfig
 	// OnEvent receives maintenance results synchronously. It must be concurrency-safe.
 	OnEvent func(Event)
 }
@@ -73,6 +76,16 @@ func New(cfg Config) (*Manager, error) {
 	if err := cfg.Pragmas.validate(); err != nil {
 		return nil, err
 	}
+	if cfg.External != nil {
+		if cfg.External.Resolve == nil || cfg.External.Verify == nil {
+			return nil, errors.New("tenancy: external resolver and verifier are required")
+		}
+		if len(cfg.Migrations) != 0 {
+			return nil, errors.New("tenancy: external workspaces manage their own migrations")
+		}
+		external := *cfg.External
+		cfg.External = &external
+	}
 	if cfg.MaxTenants < 0 || cfg.ReadConnections < 0 {
 		return nil, errors.New("tenancy: negative capacity")
 	}
@@ -94,8 +107,10 @@ func New(cfg Config) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = os.MkdirAll(root, 0700); err != nil {
-		return nil, err
+	if cfg.External == nil {
+		if err = os.MkdirAll(root, 0700); err != nil {
+			return nil, err
+		}
 	}
 	cfg.Directory, err = filepath.EvalSymlinks(root)
 	if err != nil {
@@ -107,6 +122,13 @@ func New(cfg Config) (*Manager, error) {
 type maintenanceKey struct{}
 
 func (m *Manager) path(ctx context.Context, id string) (string, error) {
+	if m.cfg.External != nil {
+		return "", ErrExternalOperation
+	}
+	return m.dataPath(ctx, id)
+}
+
+func (m *Manager) dataPath(ctx context.Context, id string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -122,6 +144,9 @@ func (m *Manager) path(ctx context.Context, id string) (string, error) {
 	}
 	if !ok {
 		return "", ErrUnknownTenant
+	}
+	if m.cfg.External != nil {
+		return m.externalPath(ctx, id)
 	}
 	return filepath.Join(m.cfg.Directory, fmt.Sprintf("%x.sqlite", sha256.Sum256([]byte(id)))), nil
 }
