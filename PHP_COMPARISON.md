@@ -1,6 +1,6 @@
 # PHP and Go compatibility
 
-Go v0.2.0 was checked locally against PHP commit d638127. The PHP package source and configuration at this revision match v1.1.0. The portable artifact boundary is a ZIP containing manifest.json and database.sqlite. The applications never share a live file or a central registry.
+Go v1.0.0 was checked locally against PHP commit f63de5e for the transfer fixture. The capability matrix uses PHP v1.1.0 as its baseline. The portable artifact boundary is a ZIP containing manifest.json and database.sqlite. The applications never share a live file or a central registry.
 
 ## Verified transfer
 
@@ -16,13 +16,13 @@ The test establishes interchange for this database and manifest fixture. It does
 
 ## Capability matrix
 
-| Area | PHP v1.1.0 | Go v0.2.0 |
+| Area | PHP v1.1.0 | Go v1.0.0 |
 | --- | --- | --- |
 | Registry | Application records, path, lifecycle metadata and status | Caller-defined registry or optional SQLite registry, active and suspended records, UTC timestamps and counts |
 | Storage | Named Laravel connection | Hashed filenames, context leases, read-only scopes and one coordinated writer per tenant |
-| Migrations | Batch commands, seed and fresh options | Configured pending migrations per tenant and diagnostics for unknown migration names |
-| Operations | Commands, inspection, doctor, events and stats | Per-tenant inspection, SQLite quick check, pool and registry counts, HTTP and job adapters |
+| Migrations | Batch commands, seed and fresh options | Ordered batches of configured pending migrations and diagnostics for unknown migration names |
+| Operations | Commands, inspection, doctor, events and stats | CLI, doctor, inspection, checkpoint, events, pool and registry counts, HTTP and queue middleware |
 | Recovery | Raw and compressed backups, portable export, import, restore and reactivation | Raw Go snapshots, existing-target rollback copies, missing-file recovery, portable ZIP import and independent copies |
-| Retention | Archive and purge | Suspension only. No file deletion or archive lifecycle |
+| Retention | Archive and purge | Archive, reactivate and age-checked purge with exact ID confirmation |
 
 Cross-process writer arbitration, automatic schema translation and automatic Laravel queue registration remain outside the Go package.

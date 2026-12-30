@@ -15,6 +15,9 @@ jobs:
           go-version-file: go.mod
       - run: go mod verify
       - run: go vet ./...
+      - run: go build ./cmd/tenantctl
+      - run: go run ./examples/workspace
+      - run: go run ./examples/memory
       - run: go test -shuffle=on -count=2 -timeout=3m ./...
       - if: runner.os == 'Linux'
         run: go test -race -timeout=5m ./...

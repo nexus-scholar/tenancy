@@ -11,6 +11,12 @@ import (
 // RecoverMissing installs a verified raw snapshot only when the registered
 // tenant has no database. Restore is the separate, replacing operation.
 func (m *Manager) RecoverMissing(ctx context.Context, id, source string) error {
+	err := m.recoverMissing(ctx, id, source)
+	m.emit(id, "recover_missing", err)
+	return err
+}
+
+func (m *Manager) recoverMissing(ctx context.Context, id, source string) error {
 	return m.installMissing(ctx, id, func(dir string, publish func(string) error) error {
 		if err := regularRecoveryFile(source); err != nil {
 			return err
@@ -29,6 +35,12 @@ func (m *Manager) Import(ctx context.Context, id, source string) error {
 // The caller must authorize both sides. Only the internal identity changes,
 // never application rows, external references or migration histories.
 func (m *Manager) ImportAs(ctx context.Context, expectedID, targetID, source string) error {
+	err := m.importAs(ctx, expectedID, targetID, source)
+	m.emit(targetID, "import", err)
+	return err
+}
+
+func (m *Manager) importAs(ctx context.Context, expectedID, targetID, source string) error {
 	if strings.TrimSpace(expectedID) == "" {
 		return ErrInvalidID
 	}
@@ -80,6 +92,9 @@ func (m *Manager) installMissing(ctx context.Context, id string, prepare func(st
 		return err
 	}
 	return m.pool.exclusive(ctx, id, func() error {
+		if err := checkNotArchived(target); err != nil {
+			return err
+		}
 		if _, err := os.Lstat(target); err == nil {
 			return os.ErrExist
 		} else if !errors.Is(err, os.ErrNotExist) {

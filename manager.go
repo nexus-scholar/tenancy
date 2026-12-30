@@ -50,6 +50,9 @@ type Config struct {
 	MaxTenants int
 	// ReadConnections limits reader connections per tenant. Zero selects 2.
 	ReadConnections int
+	Pragmas         Pragmas
+	// OnEvent receives maintenance results synchronously. It must be concurrency-safe.
+	OnEvent func(Event)
 }
 
 // Manager owns the handles for a single local directory. Share one instance
@@ -66,6 +69,9 @@ func New(cfg Config) (*Manager, error) {
 	}
 	if v := reflect.ValueOf(cfg.Registry); (v.Kind() == reflect.Pointer || v.Kind() == reflect.Func) && v.IsNil() {
 		return nil, errors.New("tenancy: nil registry")
+	}
+	if err := cfg.Pragmas.validate(); err != nil {
+		return nil, err
 	}
 	if cfg.MaxTenants < 0 || cfg.ReadConnections < 0 {
 		return nil, errors.New("tenancy: negative capacity")
@@ -126,4 +132,16 @@ func (m *Manager) Close(ctx context.Context) error {
 		return ErrScope
 	}
 	return m.pool.close(ctx)
+}
+
+// Event describes a completed maintenance operation.
+type Event struct {
+	TenantID, Operation string
+	Err                 error
+}
+
+func (m *Manager) emit(id, op string, err error) {
+	if f := m.cfg.OnEvent; f != nil {
+		f(Event{TenantID: id, Operation: op, Err: err})
+	}
 }

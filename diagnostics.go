@@ -33,7 +33,14 @@ func (m *Manager) Inspect(ctx context.Context, id string) (out Inspection, err e
 	if err != nil {
 		return out, err
 	}
+	return m.inspect(ctx, id, path)
+}
+
+func (m *Manager) inspect(ctx context.Context, id, path string) (out Inspection, err error) {
 	err = m.pool.exclusive(ctx, id, func() (err error) {
+		if err := checkNotArchived(path); err != nil {
+			return err
+		}
 		info, err := os.Lstat(path)
 		if err != nil {
 			return err

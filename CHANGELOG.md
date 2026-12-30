@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.0
+
+- Add archive, reactivation, retention checks and confirmed purge. Keep registry suspension independent.
+- Add doctor, batch migrations, checkpoints, SQLite settings, maintenance events and tenantctl.
+- Add Laravel queue middleware, an offline Laravel AI example and bilingual documentation.
+- Existing live files and the tenant-sqlite/v1 export format remain compatible. Use keyed Config literals for the added optional fields.
+
 ## v0.2.0
 
 - Add optional persistent SQLRegistry registration, suspension, resume, lookup and status counts. Custom registries continue to work.

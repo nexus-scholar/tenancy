@@ -18,6 +18,9 @@ type handles struct {
 func (h *handles) close() error { return errors.Join(h.reader.Close(), h.writer.Close()) }
 
 func (m *Manager) open(ctx context.Context, path, id string) (*handles, error) {
+	if err := checkNotArchived(path); err != nil {
+		return nil, err
+	}
 	file, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -25,14 +28,14 @@ func (m *Manager) open(ctx context.Context, path, id string) (*handles, error) {
 	if file.Size() == 0 {
 		return nil, ErrIdentity
 	}
-	w, err := openDB(ctx, path, false)
+	w, err := m.openDB(ctx, path, false)
 	if err != nil {
 		return nil, err
 	}
 	if err = verifyIdentity(ctx, w, id); err != nil {
 		return nil, errors.Join(err, w.Close())
 	}
-	r, err := openDB(ctx, path, true)
+	r, err := m.openDB(ctx, path, true)
 	if err != nil {
 		return nil, errors.Join(err, w.Close())
 	}

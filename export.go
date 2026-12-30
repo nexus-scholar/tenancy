@@ -30,6 +30,12 @@ type ExportManifest struct {
 // Export publishes a consistent tenant snapshot as an interoperable ZIP. It
 // never replaces destination and requires hard-link support in that directory.
 func (m *Manager) Export(ctx context.Context, id, destination string) error {
+	err := m.export(ctx, id, destination)
+	m.emit(id, "export", err)
+	return err
+}
+
+func (m *Manager) export(ctx context.Context, id, destination string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -44,7 +50,7 @@ func (m *Manager) Export(ctx context.Context, id, destination string) error {
 	}
 	defer os.RemoveAll(dir)
 	dbPath := filepath.Join(dir, "database.sqlite")
-	if err = m.Snapshot(ctx, id, dbPath); err != nil {
+	if err = m.snapshot(ctx, id, dbPath); err != nil {
 		return err
 	}
 	db, err := os.Open(dbPath)

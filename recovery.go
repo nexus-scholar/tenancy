@@ -12,6 +12,12 @@ import (
 
 // Snapshot writes a consistent standalone SQLite backup without replacing destination.
 func (m *Manager) Snapshot(ctx context.Context, id, destination string) error {
+	err := m.snapshot(ctx, id, destination)
+	m.emit(id, "snapshot", err)
+	return err
+}
+
+func (m *Manager) snapshot(ctx context.Context, id, destination string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -55,6 +61,12 @@ func (m *Manager) Snapshot(ctx context.Context, id, destination string) error {
 // Restore replaces an existing, idle tenant database with a verified snapshot.
 // The prior database is retained under a unique .rollback-*.sqlite filename.
 func (m *Manager) Restore(ctx context.Context, id, source string) error {
+	err := m.restore(ctx, id, source)
+	m.emit(id, "restore", err)
+	return err
+}
+
+func (m *Manager) restore(ctx context.Context, id, source string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -63,6 +75,9 @@ func (m *Manager) Restore(ctx context.Context, id, source string) error {
 		return err
 	}
 	return m.pool.exclusive(ctx, id, func() error {
+		if err := checkNotArchived(target); err != nil {
+			return err
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}

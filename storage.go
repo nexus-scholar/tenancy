@@ -14,6 +14,12 @@ import (
 )
 
 func openDB(ctx context.Context, path string, readOnly bool) (*db.DB, error) {
+	return openConfigured(ctx, path, readOnly, Pragmas{})
+}
+func (m *Manager) openDB(ctx context.Context, path string, readOnly bool) (*db.DB, error) {
+	return openConfigured(ctx, path, readOnly, m.cfg.Pragmas)
+}
+func openConfigured(ctx context.Context, path string, readOnly bool, p Pragmas) (*db.DB, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -26,7 +32,11 @@ func openDB(ctx context.Context, path string, readOnly bool) (*db.DB, error) {
 		mode = "ro"
 	}
 	u := url.URL{Path: filepath.ToSlash(path)}
-	d, err := db.Open(db.Config{URL: "sqlite:file:" + u.EscapedPath() + "?mode=" + mode, MaxConnections: 2}, sqlite.Driver)
+	cfg := db.Config{URL: "sqlite:file:" + u.EscapedPath() + "?mode=" + mode, MaxConnections: 2}
+	if err := p.apply(&cfg); err != nil {
+		return nil, err
+	}
+	d, err := db.Open(cfg, sqlite.Driver)
 	if err != nil {
 		return nil, err
 	}
@@ -62,12 +72,21 @@ func initializeIdentity(ctx context.Context, d *db.DB, id string) error {
 // Provision initializes a registered tenant without applying migrations.
 // A duplicate never overwrites the existing file and returns an os.ErrExist error.
 func (m *Manager) Provision(ctx context.Context, id string) error {
+	err := m.provision(ctx, id)
+	m.emit(id, "provision", err)
+	return err
+}
+
+func (m *Manager) provision(ctx context.Context, id string) error {
 	path, err := m.path(ctx, id)
 	if err != nil {
 		return err
 	}
 	// Publish only after SQLite closes and checkpoints the new file.
 	return m.pool.exclusive(ctx, id, func() error {
+		if err := checkNotArchived(path); err != nil {
+			return err
+		}
 		if _, err := os.Lstat(path); err == nil {
 			return os.ErrExist
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -85,7 +104,7 @@ func (m *Manager) Provision(ctx context.Context, id string) error {
 		if err = os.WriteFile(stage, nil, 0600); err != nil {
 			return err
 		}
-		d, err := openDB(ctx, stage, false)
+		d, err := m.openDB(ctx, stage, false)
 		if err != nil {
 			return err
 		}
@@ -102,13 +121,22 @@ func (m *Manager) Provision(ctx context.Context, id string) error {
 
 // Migrate applies pending Laravel migrations to an existing tenant. Completed
 // migrations are retained if a later migration fails.
-func (m *Manager) Migrate(ctx context.Context, id string) (count int, err error) {
+func (m *Manager) Migrate(ctx context.Context, id string) (int, error) {
+	count, err := m.migrate(ctx, id)
+	m.emit(id, "migrate", err)
+	return count, err
+}
+
+func (m *Manager) migrate(ctx context.Context, id string) (count int, err error) {
 	path, err := m.path(ctx, id)
 	if err != nil {
 		return 0, err
 	}
 	err = m.pool.exclusive(ctx, id, func() (result error) {
-		d, e := openDB(ctx, path, false)
+		if err := checkNotArchived(path); err != nil {
+			return err
+		}
+		d, e := m.openDB(ctx, path, false)
 		if e != nil {
 			return e
 		}

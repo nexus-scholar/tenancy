@@ -3,6 +3,8 @@ package tenancy
 import (
 	"context"
 	"net/http"
+
+	"go.laravel.com/queue"
 )
 
 // Middleware resolves and authorizes the tenant for each HTTP request, then
@@ -49,4 +51,9 @@ func (m *Manager) RunJob(ctx context.Context, id string, fn func(context.Context
 		return ErrScope
 	}
 	return m.Read(ctx, id, fn)
+}
+
+// QueueMiddleware binds a trusted tenant to a read-only Laravel queue scope.
+func (m *Manager) QueueMiddleware(id string) queue.Middleware {
+	return func(ctx context.Context, next func(context.Context) error) error { return m.RunJob(ctx, id, next) }
 }

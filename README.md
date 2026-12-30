@@ -1,8 +1,10 @@
 # Laravel Go Tenant SQLite
 
-One SQLite database per registered tenant for Laravel Go. Version 0.2.0 targets one application process on a local filesystem. Requires Go 1.27.5 and pins Laravel Go v0.7.0. No C compiler is needed for ordinary builds.
+One SQLite database per registered tenant for Laravel Go. Version 1.0.0 targets one application process on a local filesystem. Requires Go 1.27.5 and pins Laravel Go v0.7.0. No C compiler is needed for ordinary builds.
 
 See [PHP compatibility and remaining gaps](PHP_COMPARISON.md) for the reviewed checkout. See [release notes](CHANGELOG.md) for upgrade details.
+
+[العربية](README.ar.md) · [Offline guide](site/index.html)
 
 ## Start locally
 
@@ -12,7 +14,7 @@ Run the [workspace example](examples/workspace/main.go) from this checkout.
 
 It registers a workspace in central SQLite, provisions and migrates it, commits a project, exports and inspects the workspace, then imports an independent copy and prints [Field notes]. Temporary files are removed automatically. For another module, use this local release via a replace directive pointing at the extracted repository root.
 
-    go mod edit -require=github.com/nexus-scholar/laravel-go-tenant-sqlite@v0.2.0
+    go mod edit -require=github.com/nexus-scholar/laravel-go-tenant-sqlite@v1.0.0
     go mod edit -replace=github.com/nexus-scholar/laravel-go-tenant-sqlite=../laravel-go-tenant-sqlite
 
 Import the package as tenancy. Run go mod tidy after adding the import.
@@ -78,6 +80,19 @@ Use manager.Export(ctx, id, path) to publish a new tenant-sqlite/v1 ZIP. VerifyE
 Only manifest.json and database.sqlite are accepted. The manifest is limited to 64 KiB, the database to 1 GiB and the archive to 1 GiB plus 1 MiB. Allow free space for staging in the OS temporary directory and beside the target. ImportAs binds the destination identity but does not rewrite application data, migration history or references to external systems. Authorize both workspaces and review application schema compatibility before running any migrations.
 
 The PHP package may omit the Go identity table. Import creates that table on the staged copy. A conflicting embedded identity is rejected. See [the compatibility matrix](PHP_COMPARISON.md).
+
+## Administration
+
+Build with `go build ./cmd/tenantctl`. Stop the application before using a separate CLI process on its directory. Use [admin.Run](admin/README.md) inside a running application with its existing manager and registry. Standalone stats describe the CLI process. Only the embedded dispatcher can apply application migrations.
+
+- `MigrateBatch(ctx, ids)` sorts and deduplicates IDs, continues after tenant failures and stops on cancellation. Check both the per-tenant results and the joined error. Successful migrations stay committed.
+- `Doctor` distinguishes missing, archived and live workspaces. Review Issues even when the error is nil. `Checkpoint` requests a truncating WAL checkpoint. Both require an idle tenant.
+- `Archive` retains an idle database under its hashed name with an .archived suffix. `Reactivate` returns it to service. An archive blocks ordinary access, provisioning, imports and recovery. Registry suspension is independent. Resume a suspended record before maintenance.
+- `Purge(ctx, id, confirmID, minAge)` permanently deletes only a verified archive. It requires the exact ID and a positive duration measured from the archive file modification time. Protect file timestamps and set a minimum age in your application. Purge leaves the registry record and external backups intact. If both names exist after an interruption, stop and reconcile the files before proceeding.
+
+Set `Config.Pragmas` to configure BusyTimeout in whole milliseconds, WALAutoCheckpoint in pages and Synchronous (NORMAL, FULL or EXTRA). Zero values preserve driver defaults. Set `Config.OnEvent` to a concurrency-safe function accepting a tenancy.Event. It runs synchronously after maintenance and receives TenantID, Operation and Err. Keep it short and avoid recursive operations. Batch migrations emit one result per attempted tenant.
+
+Use `manager.QueueMiddleware(trustedID)` in a Laravel Go job middleware chain. The callback receives a read scope and can request an explicit managed write. Run `go run ./examples/memory` to check [Laravel AI conversation isolation](examples/memory/main.go) for the same user across two workspaces without calling a model.
 
 ## Validation
 
