@@ -2,6 +2,12 @@
 
 ## v1.0.0
 
+First public release of `github.com/nexus-scholar/tenancy`. Earlier versions were local development builds.
+
+- Support existing application-owned workspace databases with catalog resolution and identity checks.
+- Bound how many additional leases a tenant can take while another tenant waits for capacity.
+- Verify recovery after abrupt process termination with an unfinished transaction.
+
 - Add archive, reactivation, retention checks and confirmed purge. Keep registry suspension independent.
 - Add doctor, batch migrations, checkpoints, SQLite settings, maintenance events and tenantctl.
 - Add Laravel queue middleware, an offline Laravel AI example and bilingual documentation.

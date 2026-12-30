@@ -6,18 +6,19 @@ See [PHP compatibility and remaining gaps](PHP_COMPARISON.md) for the reviewed c
 
 [العربية](README.ar.md) · [Offline guide](site/index.html)
 
-## Start locally
+## Install
+
+    go get github.com/nexus-scholar/tenancy@v1.0.0
+
+Import the package with `import "github.com/nexus-scholar/tenancy"`. To install the optional administration command, run `go install github.com/nexus-scholar/tenancy/cmd/tenantctl@v1.0.0`.
+
+## Run the example
 
 Run the [workspace example](examples/workspace/main.go) from this checkout.
 
     go run ./examples/workspace
 
-It registers a workspace in central SQLite, provisions and migrates it, commits a project, exports and inspects the workspace, then imports an independent copy and prints [Field notes]. Temporary files are removed automatically. For another module, use a local replace directive pointing at your checkout. Adjust the directory to match your clone.
-
-    go mod edit -require=github.com/nexus-scholar/tenancy@v0.0.0
-    go mod edit -replace=github.com/nexus-scholar/tenancy=../tenancy
-
-Import the package as tenancy. Run go mod tidy after adding the import.
+It registers a workspace in central SQLite, provisions and migrates it, commits a project, exports and inspects the workspace, then imports an independent copy and prints [Field notes]. Temporary files are removed automatically.
 
 ## Lifecycle
 
