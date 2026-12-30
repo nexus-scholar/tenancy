@@ -8,7 +8,7 @@ import (
 	"log"
 	"os"
 
-	tenancy "github.com/nexus-scholar/laravel-go-tenant-sqlite"
+	tenancy "github.com/nexus-scholar/tenancy"
 	"go.laravel.com/ai"
 	"go.laravel.com/db"
 )

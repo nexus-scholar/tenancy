@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	tenancy "github.com/nexus-scholar/laravel-go-tenant-sqlite"
+	tenancy "github.com/nexus-scholar/tenancy"
 	"go.laravel.com/db"
 )
 

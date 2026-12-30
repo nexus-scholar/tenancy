@@ -1,4 +1,4 @@
-module github.com/nexus-scholar/laravel-go-tenant-sqlite
+module github.com/nexus-scholar/tenancy
 
 go 1.27.5
 

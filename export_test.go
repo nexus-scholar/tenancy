@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	tenancy "github.com/nexus-scholar/laravel-go-tenant-sqlite"
+	tenancy "github.com/nexus-scholar/tenancy"
 )
 
 func TestExportVerifyAndRejectTampering(t *testing.T) {

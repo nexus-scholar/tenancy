@@ -1,6 +1,6 @@
-# Laravel Go Tenant SQLite
+# tenancy
 
-One SQLite database per registered tenant for Laravel Go. Version 1.0.0 targets one application process on a local filesystem. Requires Go 1.27.5 and pins Laravel Go v0.7.0. No C compiler is needed for ordinary builds.
+One SQLite database per registered tenant for Laravel Go. This package targets one application process on a local filesystem. Requires Go 1.27.5 and pins Laravel Go v0.7.0. No C compiler is needed for ordinary builds.
 
 See [PHP compatibility and remaining gaps](PHP_COMPARISON.md) for the reviewed checkout. See [release notes](CHANGELOG.md) for upgrade details.
 
@@ -12,10 +12,10 @@ Run the [workspace example](examples/workspace/main.go) from this checkout.
 
     go run ./examples/workspace
 
-It registers a workspace in central SQLite, provisions and migrates it, commits a project, exports and inspects the workspace, then imports an independent copy and prints [Field notes]. Temporary files are removed automatically. For another module, use this local release via a replace directive pointing at the extracted repository root.
+It registers a workspace in central SQLite, provisions and migrates it, commits a project, exports and inspects the workspace, then imports an independent copy and prints [Field notes]. Temporary files are removed automatically. For another module, use a local replace directive pointing at your checkout. Adjust the directory to match your clone.
 
-    go mod edit -require=github.com/nexus-scholar/laravel-go-tenant-sqlite@v1.0.0
-    go mod edit -replace=github.com/nexus-scholar/laravel-go-tenant-sqlite=../laravel-go-tenant-sqlite
+    go mod edit -require=github.com/nexus-scholar/tenancy@v0.0.0
+    go mod edit -replace=github.com/nexus-scholar/tenancy=../tenancy
 
 Import the package as tenancy. Run go mod tidy after adding the import.
 

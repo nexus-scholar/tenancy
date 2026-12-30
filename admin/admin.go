@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 
-	tenancy "github.com/nexus-scholar/laravel-go-tenant-sqlite"
+	tenancy "github.com/nexus-scholar/tenancy"
 )
 
 const usage = `Usage: tenantctl [global options] COMMAND [options] arguments

@@ -10,8 +10,8 @@ import (
 	"os"
 	"strings"
 
-	tenancy "github.com/nexus-scholar/laravel-go-tenant-sqlite"
-	"github.com/nexus-scholar/laravel-go-tenant-sqlite/admin"
+	tenancy "github.com/nexus-scholar/tenancy"
+	"github.com/nexus-scholar/tenancy/admin"
 	_ "modernc.org/sqlite"
 )
 

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	tenancy "github.com/nexus-scholar/laravel-go-tenant-sqlite"
+	tenancy "github.com/nexus-scholar/tenancy"
 )
 
 func guardsManager(t *testing.T, registry tenancy.RegistryFunc) (*tenancy.Manager, string) {
